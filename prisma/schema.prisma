@@ -1,0 +1,170 @@
+// Date/timezone decision (plan-01 step 4): `date` columns are Postgres DATE
+// (no time component), representing the user's local calendar date. The
+// client computes "today" from the browser's local date and sends it to the
+// server as a "YYYY-MM-DD" string — the server never derives "today" from
+// its own clock/timezone. spec-04/05/06 aggregation logic relies on this.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String?  @map("password_hash")
+  name         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  accounts   Account[]
+  categories Category[]
+  dayEntries DayEntry[]
+  dayLists   DayList[]
+  dayText    DayText[]
+  dayFood    DayFood[]
+  monthGoals MonthGoals[]
+
+  @@map("users")
+}
+
+// Auth.js `PrismaAdapter` canonical shape (deviates from spec-01's minimal
+// 3-field version — the adapter requires these exact fields). Flagged in
+// plan-01 step 3 and plan-02 step 3.
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Category {
+  id        String  @id @default(uuid()) @db.Uuid
+  userId    String  @map("user_id") @db.Uuid
+  key       String
+  label     String
+  color     String
+  sortOrder Int     @map("sort_order")
+  archived  Boolean @default(false)
+  // Resolves the original artifact's hardcoded "skills-training" summary
+  // table now that categories are user-defined (plan-05/plan-06).
+  isTrainingCategory Boolean @default(false) @map("is_training_category")
+
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  details    CategoryDetail[]
+  dayEntries DayEntry[]
+
+  @@unique([userId, key])
+  @@map("categories")
+}
+
+model CategoryDetail {
+  id         String  @id @default(uuid()) @db.Uuid
+  categoryId String  @map("category_id") @db.Uuid
+  value      String
+  sortOrder  Int     @map("sort_order")
+  archived   Boolean @default(false)
+
+  category   Category   @relation(fields: [categoryId], references: [id])
+  dayEntries DayEntry[]
+
+  @@map("category_details")
+}
+
+model DayEntry {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  date       DateTime @db.Date
+  slot       String
+  taskIndex  Int      @map("task_index")
+  activity   String?
+  categoryId String?  @map("category_id") @db.Uuid
+  detailId   String?  @map("detail_id") @db.Uuid
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category?       @relation(fields: [categoryId], references: [id])
+  detail   CategoryDetail? @relation(fields: [detailId], references: [id])
+
+  @@unique([userId, date, slot, taskIndex])
+  @@index([userId, date])
+  @@map("day_entries")
+}
+
+model DayList {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  date      DateTime @db.Date
+  fieldName String   @map("field_name")
+  idx       Int
+  value     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date, fieldName, idx])
+  @@index([userId, date])
+  @@map("day_lists")
+}
+
+model DayText {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  date      DateTime @db.Date
+  fieldName String   @map("field_name")
+  value     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date, fieldName])
+  @@index([userId, date])
+  @@map("day_text")
+}
+
+model DayFood {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  date      DateTime @db.Date
+  breakfast String?
+  lunch     String?
+  dinner    String?
+  snack1    String?
+  snack2    String?
+  snack3    String?
+  water     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("day_food")
+}
+
+model MonthGoals {
+  id     String  @id @default(uuid()) @db.Uuid
+  userId String  @map("user_id") @db.Uuid
+  month  String
+  idx    Int
+  value  String?
+  done   Boolean @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month, idx])
+  @@map("month_goals")
+}
